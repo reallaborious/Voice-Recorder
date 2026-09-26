@@ -90,6 +90,9 @@ android {
 
     sourceSets {
         getByName("main").java.directories.add("src/main/kotlin")
+        // Local-only test harness (feature doc §8.1): revert before opening the
+        // upstream PR unless build-config changes are approved on the tracking issue.
+        getByName("test").java.directories.add("src/test/kotlin")
     }
 
     compileOptions {
@@ -146,5 +149,6 @@ dependencies {
     implementation(libs.androidx.constraintlayout)
     implementation(libs.tandroidlame)
     implementation(libs.autofittextview)
+    testImplementation(libs.junit)
     detektPlugins(libs.compose.detekt)
 }
