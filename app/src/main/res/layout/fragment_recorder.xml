@@ -22,6 +22,95 @@
         app:layout_constraintBottom_toTopOf="@+id/recording_duration"
         app:layout_constraintTop_toTopOf="parent" />
 
+    <!-- Recording-name editor (feature doc §1, §6.5): anchored to recorder_visualizer's
+         own bounds, not to sibling order, so any future row added to this screen
+         (see feature doc §9/§13.1-A) does not silently break these constraints. -->
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/recording_name_holder"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintBottom_toBottomOf="@+id/recorder_visualizer"
+        app:layout_constraintEnd_toEndOf="@+id/recorder_visualizer"
+        app:layout_constraintStart_toStartOf="@+id/recorder_visualizer"
+        app:layout_constraintTop_toTopOf="@+id/recorder_visualizer">
+
+        <androidx.appcompat.widget.AppCompatEditText
+            android:id="@+id/recording_name_value"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@null"
+            android:gravity="center"
+            android:inputType="text"
+            android:maxLines="1"
+            android:paddingHorizontal="@dimen/activity_margin"
+            android:singleLine="true"
+            android:textCursorDrawable="@null"
+            android:textSize="@dimen/bigger_text_size"
+            app:layout_constraintBottom_toTopOf="@+id/recording_name_edit_actions"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintVertical_chainStyle="packed"
+            tools:text="20260927_143000" />
+
+        <LinearLayout
+            android:id="@+id/recording_name_edit_actions"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/recording_name_actions_height"
+            android:layout_marginTop="@dimen/normal_margin"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@+id/recording_name_value"
+            tools:visibility="visible">
+
+            <org.fossify.commons.views.MyTextView
+                android:id="@+id/recording_name_cancel"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="@dimen/activity_margin"
+                android:text="@string/cancel" />
+
+            <org.fossify.commons.views.MyTextView
+                android:id="@+id/recording_name_ok"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="@dimen/activity_margin"
+                android:text="@string/ok" />
+
+        </LinearLayout>
+
+        <org.fossify.commons.views.MyTextView
+            android:id="@+id/recording_name_reset"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/recording_name_actions_height"
+            android:layout_marginTop="@dimen/normal_margin"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingHorizontal="@dimen/activity_margin"
+            android:text="@string/reset"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@+id/recording_name_value"
+            tools:visibility="visible" />
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
     <org.fossify.commons.views.MyTextView
         android:id="@+id/recording_duration"
         android:layout_width="wrap_content"

@@ -91,6 +91,10 @@ const val RECORDING_PAUSED = 2
 const val IS_RECORDING = "is_recording"
 const val TOGGLE_WIDGET_UI = "toggle_widget_ui"
 
+const val RECORDING_NAME = "recording_name"          // Intent extra key: base file name, no extension
+
+const val MAX_RECORDING_NAME_BYTES = 200             // UTF-8 bytes; NAME_MAX is 255 incl. ".ext" and a timestamp suffix
+
 // shared preferences
 const val SAVE_RECORDINGS = "save_recordings"
 const val EXTENSION = "extension"

@@ -16,6 +16,7 @@ import androidx.core.content.FileProvider
 import org.fossify.commons.extensions.createDocumentUriUsingFirstParentTreeUri
 import org.fossify.commons.extensions.createSAFFileSdk30
 import org.fossify.commons.extensions.getDocumentFile
+import org.fossify.commons.extensions.getDoesFilePathExistSdk30
 import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getLaunchIntent
 import org.fossify.commons.extensions.getMimeType
@@ -30,6 +31,9 @@ import org.fossify.voicerecorder.R
 import org.fossify.voicerecorder.activities.SplashActivity
 import org.fossify.voicerecorder.extensions.config
 import org.fossify.voicerecorder.extensions.getFormattedFilename
+import org.fossify.voicerecorder.extensions.getRecordingName
+import org.fossify.voicerecorder.extensions.recordingNameErrorRes
+import org.fossify.voicerecorder.extensions.resolveDuplicateName
 import org.fossify.voicerecorder.extensions.updateWidgets
 import org.fossify.voicerecorder.helpers.CANCEL_RECORDING
 import org.fossify.voicerecorder.helpers.EXTENSION_MP3
@@ -76,7 +80,7 @@ class RecorderService : Service() {
             STOP_AMPLITUDE_UPDATE -> amplitudeTimer.cancel()
             TOGGLE_PAUSE -> togglePause()
             CANCEL_RECORDING -> cancelRecording()
-            else -> startRecording()
+            else -> startRecording(intent.getRecordingName())
         }
 
         return START_NOT_STICKY
@@ -91,7 +95,7 @@ class RecorderService : Service() {
 
     // mp4 output format with aac encoding should produce good enough m4a files according to https://stackoverflow.com/a/33054794/1967672
     @SuppressLint("DiscouragedApi")
-    private fun startRecording() {
+    private fun startRecording(customName: String? = null) {
         isRunning = true
         updateWidgets(true)
         if (status == RECORDING_RUNNING) {
@@ -104,9 +108,52 @@ class RecorderService : Service() {
         }
 
         val recordingFolder = defaultFolder.absolutePath
-        recordingPath = "$recordingFolder/${getFormattedFilename()}.${config.getExtension()}"
+        val baseName = resolveRecordingName(recordingFolder, customName)
+        recordingPath = "$recordingFolder/$baseName.${config.getExtension()}"
         resultUri = null
 
+        doStartRecording()
+    }
+
+    /**
+     * Resolves the base file name (no extension) for the next recording.
+     * - No usable [customName] (null/blank) -> the configured filename pattern, as before.
+     * - Invalid [customName] (see [recordingNameErrorRes]) -> falls back to the pattern,
+     *   with a toast, per the feature doc §1 "falls back to the default name on invalid
+     *   or empty input, with a toast".
+     * - Valid [customName] -> [resolveDuplicateName] against the save folder, so a
+     *   collision with an existing file gets a single timestamp-suffixed fallback
+     *   rather than silently overwriting or looping over numbered suffixes.
+     */
+    private fun resolveRecordingName(recordingFolder: String, customName: String?): String {
+        val getDefaultBaseName = { getFormattedFilename() }
+        val trimmedName = customName?.trim()
+        if (trimmedName.isNullOrEmpty()) {
+            return getDefaultBaseName()
+        }
+
+        if (trimmedName.recordingNameErrorRes() != null) {
+            toast(R.string.recording_name_invalid_using_default)
+            return getDefaultBaseName()
+        }
+
+        return resolveDuplicateName(
+            requested = trimmedName,
+            extension = config.getExtension(),
+            getDefaultBaseName = getDefaultBaseName,
+            exists = { candidateFilename -> recordingExists("$recordingFolder/$candidateFilename") }
+        )
+    }
+
+    private fun recordingExists(path: String): Boolean {
+        return if (isRPlus()) {
+            getDoesFilePathExistSdk30(path)
+        } else {
+            File(path).exists()
+        }
+    }
+
+    private fun doStartRecording() {
         try {
             recorder = if (recordMp3()) {
                 Mp3Recorder(this)
