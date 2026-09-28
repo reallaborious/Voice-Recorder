@@ -154,7 +154,7 @@ class RecorderFragment(
 
     private fun startTicking() {
         nameTickTimer.cancel()
-        binding.recordingNameValue.setText(getFormattedFilename())
+        binding.recordingNameValue.setText(context.getFormattedFilename())
         nameTickTimer = Timer()
         nameTickTimer.scheduleAtFixedRate(getNameTickTask(), NAME_TICK_MS, NAME_TICK_MS)
     }
@@ -163,7 +163,7 @@ class RecorderFragment(
         override fun run() {
             if (nameEditorState == NameEditorState.AUTO) {
                 Handler(Looper.getMainLooper()).post {
-                    binding.recordingNameValue.setText(getFormattedFilename())
+                    binding.recordingNameValue.setText(context.getFormattedFilename())
                 }
             }
         }
@@ -195,7 +195,7 @@ class RecorderFragment(
     private fun confirmEditing() {
         val typedName = binding.recordingNameValue.value
         if (typedName.isEmpty() || typedName.recordingNameErrorRes() != null) {
-            toast(R.string.recording_name_invalid_using_default)
+            context.toast(R.string.recording_name_invalid_using_default)
             resetToDefault()
             return
         }
