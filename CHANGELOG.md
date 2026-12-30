@@ -8,6 +8,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Option to set the recording name on the recorder screen ([#51])
 
+## [1.7.5] - 2026-11-18
+### Changed
+- Updated translations
+
+## [1.7.4] - 2026-10-20
+### Changed
+- Updated translations
+
+## [1.7.3] - 2026-10-10
+### Fixed
+- Fixed startup crash on Android 11 and below
+
+## [1.7.2] - 2026-10-10
+### Changed
+- Compatibility with newer Android devices using 16KB pages
+- Updated translations
+
+### Fixed
+- Fixed automatic word capitalization when renaming recordings ([#397])
+- Fixed accidental page changes while seeking through recordings ([#82])
+
 ## [1.7.1] - 2026-02-14
 ### Changed
 - Updated translations
@@ -155,6 +176,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#57]: https://github.com/FossifyOrg/Voice-Recorder/issues/57
 [#67]: https://github.com/FossifyOrg/Voice-Recorder/issues/67
 [#81]: https://github.com/FossifyOrg/Voice-Recorder/issues/81
+[#82]: https://github.com/FossifyOrg/Voice-Recorder/issues/82
 [#96]: https://github.com/FossifyOrg/Voice-Recorder/issues/96
 [#106]: https://github.com/FossifyOrg/Voice-Recorder/issues/106
 [#141]: https://github.com/FossifyOrg/Voice-Recorder/issues/141
@@ -166,8 +188,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#247]: https://github.com/FossifyOrg/Voice-Recorder/issues/247
 [#256]: https://github.com/FossifyOrg/Voice-Recorder/issues/256
 [#273]: https://github.com/FossifyOrg/Voice-Recorder/issues/273
+[#397]: https://github.com/FossifyOrg/Voice-Recorder/issues/397
 
-[Unreleased]: https://github.com/FossifyOrg/Voice-Recorder/compare/1.7.1...HEAD
+[Unreleased]: https://github.com/FossifyOrg/Voice-Recorder/compare/1.7.5...HEAD
+[1.7.5]: https://github.com/FossifyOrg/Voice-Recorder/compare/1.7.4...1.7.5
+[1.7.4]: https://github.com/FossifyOrg/Voice-Recorder/compare/1.7.3...1.7.4
+[1.7.3]: https://github.com/FossifyOrg/Voice-Recorder/compare/1.7.2...1.7.3
+[1.7.2]: https://github.com/FossifyOrg/Voice-Recorder/compare/1.7.1...1.7.2
 [1.7.1]: https://github.com/FossifyOrg/Voice-Recorder/compare/1.7.0...1.7.1
 [1.7.0]: https://github.com/FossifyOrg/Voice-Recorder/compare/1.6.0...1.7.0
 [1.6.0]: https://github.com/FossifyOrg/Voice-Recorder/compare/1.5.1...1.6.0
