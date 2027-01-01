@@ -5,5 +5,5 @@ import org.fossify.voicerecorder.models.Recording
 interface RefreshRecordingsListener {
     fun refreshRecordings()
 
-    fun playRecording(recording: Recording, playOnPrepared: Boolean)
+    fun recordingsRemoved(removed: List<Recording>) = refreshRecordings()
 }

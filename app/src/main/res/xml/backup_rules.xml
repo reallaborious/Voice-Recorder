@@ -1,0 +1,3 @@
+<full-backup-content>
+    <exclude domain="sharedpref" path="playback_positions.xml" />
+</full-backup-content>

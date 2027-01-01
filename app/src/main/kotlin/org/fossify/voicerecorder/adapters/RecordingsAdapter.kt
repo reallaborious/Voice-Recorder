@@ -28,7 +28,6 @@ import org.fossify.voicerecorder.interfaces.RefreshRecordingsListener
 import org.fossify.voicerecorder.models.Events
 import org.fossify.voicerecorder.models.Recording
 import org.greenrobot.eventbus.EventBus
-import kotlin.math.min
 
 class RecordingsAdapter(
     activity: SimpleActivity,
@@ -39,7 +38,7 @@ class RecordingsAdapter(
 ) : MyRecyclerViewAdapter(activity, recyclerView, itemClick),
     RecyclerViewFastScroller.OnPopupTextUpdate {
 
-    var currRecordingId = 0
+    private var currentPath: String? = null
 
     init {
         setupDragListener(true)
@@ -109,7 +108,7 @@ class RecordingsAdapter(
 
     @SuppressLint("NotifyDataSetChanged")
     fun updateItems(newItems: ArrayList<Recording>) {
-        if (newItems.hashCode() != recordings.hashCode()) {
+        if (newItems != recordings) {
             recordings = newItems
             notifyDataSetChanged()
             finishActMode()
@@ -162,81 +161,35 @@ class RecordingsAdapter(
             message = question,
             showSkipRecycleBinOption = activity.config.useRecycleBin
         ) { skipRecycleBin ->
+            val selected = getSelectedItems()
+            val toRecycleBin = !skipRecycleBin && activity.config.useRecycleBin
             ensureBackgroundThread {
-                val toRecycleBin = !skipRecycleBin && activity.config.useRecycleBin
+                val onRemoved = { success: Boolean ->
+                    if (success) {
+                        activity.runOnUiThread {
+                            finishActMode()
+                            refreshListener.recordingsRemoved(selected)
+                            if (toRecycleBin) EventBus.getDefault().post(Events.RecordingTrashUpdated())
+                        }
+                    }
+                }
                 if (toRecycleBin) {
-                    trashRecordings()
+                    activity.trashRecordings(selected, onRemoved)
                 } else {
-                    deleteRecordings()
+                    activity.deleteRecordings(selected, onRemoved)
                 }
             }
         }
     }
 
-    private fun deleteRecordings() {
-        if (selectedKeys.isEmpty()) {
-            return
-        }
-
-        val oldRecordingIndex = recordings.indexOfFirst { it.id == currRecordingId }
-        val recordingsToRemove = recordings
-            .filter { selectedKeys.contains(it.id) } as ArrayList<Recording>
-
-        val positions = getSelectedItemPositions()
-
-        activity.deleteRecordings(recordingsToRemove) { success ->
-            if (success) {
-                doDeleteAnimation(oldRecordingIndex, recordingsToRemove, positions)
+    fun updateCurrentRecording(path: String?) {
+        val oldPath = currentPath
+        currentPath = path
+        for (index in recordings.indices) {
+            if (recordings[index].path == oldPath || recordings[index].path == path) {
+                notifyItemChanged(index)
             }
         }
-    }
-
-    private fun trashRecordings() {
-        if (selectedKeys.isEmpty()) {
-            return
-        }
-
-        val oldRecordingIndex = recordings.indexOfFirst { it.id == currRecordingId }
-        val recordingsToRemove = recordings
-            .filter { selectedKeys.contains(it.id) } as ArrayList<Recording>
-
-        val positions = getSelectedItemPositions()
-
-        activity.trashRecordings(recordingsToRemove) { success ->
-            if (success) {
-                doDeleteAnimation(oldRecordingIndex, recordingsToRemove, positions)
-                EventBus.getDefault().post(Events.RecordingTrashUpdated())
-            }
-        }
-    }
-
-    private fun doDeleteAnimation(
-        oldRecordingIndex: Int,
-        recordingsToRemove: ArrayList<Recording>,
-        positions: ArrayList<Int>
-    ) {
-        recordings.removeAll(recordingsToRemove.toSet())
-        activity.runOnUiThread {
-            if (recordings.isEmpty()) {
-                refreshListener.refreshRecordings()
-                finishActMode()
-            } else {
-                positions.sortDescending()
-                removeSelectedItems(positions)
-                if (recordingsToRemove.map { it.id }.contains(currRecordingId)) {
-                    val newRecordingIndex = min(oldRecordingIndex, recordings.size - 1)
-                    val newRecording = recordings[newRecordingIndex]
-                    refreshListener.playRecording(newRecording, false)
-                }
-            }
-        }
-    }
-
-    fun updateCurrentRecording(newId: Int) {
-        val oldId = currRecordingId
-        currRecordingId = newId
-        notifyItemChanged(recordings.indexOfFirst { it.id == oldId })
-        notifyItemChanged(recordings.indexOfFirst { it.id == newId })
     }
 
     private fun getSelectedItems(): ArrayList<Recording> {
@@ -257,7 +210,7 @@ class RecordingsAdapter(
                 it.setTextColor(textColor)
             }
 
-            if (recording.id == currRecordingId) {
+            if (recording.path == currentPath) {
                 recordingTitle.setTextColor(root.context.getProperPrimaryColor())
             }
 

@@ -33,6 +33,8 @@ class ViewPagerAdapter(
     }
 
     override fun destroyItem(container: ViewGroup, position: Int, item: Any) {
+        if (item is PlayerFragment) item.onDestroy()
+        fragments.remove(position)
         container.removeView(item as View)
     }
 
@@ -42,13 +44,13 @@ class ViewPagerAdapter(
 
     fun onResume() {
         for (i in 0 until fragments.size()) {
-            fragments[i].onResume()
+            fragments.valueAt(i).onResume()
         }
     }
 
     fun onDestroy() {
         for (i in 0 until fragments.size()) {
-            fragments[i].onDestroy()
+            fragments.valueAt(i).onDestroy()
         }
     }
 
@@ -58,6 +60,10 @@ class ViewPagerAdapter(
             (fragments[2] as? TrashFragment)?.finishActMode()
         }
     }
+
+    fun showRecordingOrder() = (fragments[1] as? PlayerFragment)?.showRecordingOrder()
+
+    fun onPause() = (fragments[1] as? PlayerFragment)?.onPause()
 
     fun searchTextChanged(text: String) {
         (fragments[1] as? PlayerFragment)?.onSearchTextChanged(text)
