@@ -13,6 +13,13 @@ class Config(context: Context) : BaseConfig(context) {
         fun newInstance(context: Context) = Config(context)
     }
 
+    var recordingOrder: RecordingOrder
+        get() {
+            val name = prefs.getString("recording_order", null)
+            return RecordingOrder.entries.firstOrNull { it.name == name } ?: RecordingOrder.NEWEST
+        }
+        set(value) = prefs.edit { putString("recording_order", value.name) }
+
     var saveRecordingsFolder: String
         get() = prefs.getString(SAVE_RECORDINGS, context.getDefaultRecordingsFolder())!!
         set(saveRecordingsFolder) = prefs.edit().putString(SAVE_RECORDINGS, saveRecordingsFolder)

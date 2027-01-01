@@ -24,6 +24,8 @@
     <application
         android:name="org.fossify.commons.FossifyApp"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:appCategory="audio"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_launcher_name"

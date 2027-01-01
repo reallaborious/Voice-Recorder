@@ -1,6 +1,5 @@
 package org.fossify.voicerecorder.fragments
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Context.RECEIVER_NOT_EXPORTED
 import android.content.IntentFilter
@@ -14,6 +13,7 @@ import android.os.PowerManager
 import android.util.AttributeSet
 import android.widget.SeekBar
 import androidx.core.net.toUri
+import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.areSystemAnimationsEnabled
 import org.fossify.commons.extensions.beVisibleIf
@@ -28,11 +28,16 @@ import org.fossify.commons.extensions.updateTextColors
 import org.fossify.commons.extensions.value
 import org.fossify.commons.helpers.isQPlus
 import org.fossify.commons.helpers.isTiramisuPlus
+import org.fossify.commons.models.RadioItem
 import org.fossify.voicerecorder.R
 import org.fossify.voicerecorder.activities.SimpleActivity
 import org.fossify.voicerecorder.adapters.RecordingsAdapter
 import org.fossify.voicerecorder.databinding.FragmentPlayerBinding
 import org.fossify.voicerecorder.extensions.config
+import org.fossify.voicerecorder.helpers.PlaybackPositions
+import org.fossify.voicerecorder.helpers.PlaybackStep
+import org.fossify.voicerecorder.helpers.RecordingOrder
+import org.fossify.voicerecorder.helpers.adjacent
 import org.fossify.voicerecorder.interfaces.RefreshRecordingsListener
 import org.fossify.voicerecorder.models.Events
 import org.fossify.voicerecorder.models.Recording
@@ -40,9 +45,7 @@ import org.fossify.voicerecorder.receivers.BecomingNoisyReceiver
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
-import java.util.Stack
-import java.util.Timer
-import java.util.TimerTask
+import kotlin.math.roundToInt
 
 class PlayerFragment(
     context: Context,
@@ -54,14 +57,17 @@ class PlayerFragment(
     }
 
     private var player: MediaPlayer? = null
-    private var progressTimer = Timer()
-    private var playedRecordingIDs = Stack<Int>()
+    private val positions = PlaybackPositions(context)
+    private val handler = Handler(Looper.getMainLooper())
+    private var current: Recording? = null
+    private var prepared = false
+    private var pendingSeek: Int? = null
+    private var playWhenReady = false
+    private var completed = false
     private var itemsIgnoringSearch = ArrayList<Recording>()
     private var lastSearchQuery = ""
     private var bus: EventBus? = null
-    private var prevSavePath = ""
-    private var prevRecycleBinState = context.config.useRecycleBin
-    private var playOnPreparation = true
+    private var refreshOnResume = false
     private lateinit var binding: FragmentPlayerBinding
 
     private var becomingNoisyReceiver: BecomingNoisyReceiver? = null
@@ -74,23 +80,22 @@ class PlayerFragment(
 
     override fun onResume() {
         setupColors()
-        if (prevSavePath.isNotEmpty() && context!!.config.saveRecordingsFolder != prevSavePath || context.config.useRecycleBin != prevRecycleBinState) {
+        getRecordingsAdapter()?.updateTextColor(context.getProperTextColor())
+        if (refreshOnResume) {
+            refreshOnResume = false
             loadRecordings()
-        } else {
-            getRecordingsAdapter()?.updateTextColor(context.getProperTextColor())
         }
+    }
 
-        storePrevState()
+    fun onPause() {
+        savePlaybackPosition()
+        refreshOnResume = true
     }
 
     override fun onDestroy() {
-        unregisterNoisyAudioReceiver()
-        player?.stop()
-        player?.release()
-        player = null
-
+        releasePlayer()
         bus?.unregister(this)
-        progressTimer.cancel()
+        bus = null
     }
 
     override fun onAttachedToWindow() {
@@ -100,9 +105,7 @@ class PlayerFragment(
         bus!!.register(this)
         setupColors()
         loadRecordings()
-        initMediaPlayer()
         setupViews()
-        storePrevState()
     }
 
     override fun onLoadingStart() {
@@ -115,17 +118,54 @@ class PlayerFragment(
 
     override fun onLoadingEnd(recordings: ArrayList<Recording>) {
         binding.loadingIndicator.hide()
-        binding.recordingsPlaceholder.beVisibleIf(recordings.isEmpty())
         itemsIgnoringSearch = recordings
-        setupAdapter(itemsIgnoringSearch)
+        val active = current
+        if (active != null) {
+            val match = recordings.firstOrNull { it.playbackKey == active.playbackKey }
+            if (match == null) {
+                releasePlayer()
+            } else {
+                current = match
+                binding.playerTitle.text = match.title
+                getRecordingsAdapter()?.updateCurrentRecording(match.path)
+            }
+        }
+        sortRecordings()
+    }
+
+    fun showRecordingOrder() {
+        val date = context.getString(org.fossify.commons.R.string.last_modified)
+        val filename = context.getString(org.fossify.commons.R.string.filename)
+        val asc = context.getString(org.fossify.commons.R.string.ascending)
+        val desc = context.getString(org.fossify.commons.R.string.descending)
+        val options = arrayListOf(
+            RadioItem(RecordingOrder.NEWEST.ordinal, "$date · $desc"),
+            RadioItem(RecordingOrder.OLDEST.ordinal, "$date · $asc"),
+            RadioItem(RecordingOrder.FILENAME_ASC.ordinal, "$filename · $asc"),
+            RadioItem(RecordingOrder.FILENAME_DESC.ordinal, "$filename · $desc")
+        )
+        RadioGroupDialog(context as SimpleActivity, options, context.config.recordingOrder.ordinal) {
+            context.config.recordingOrder = RecordingOrder.entries[it as Int]
+            sortRecordings()
+            binding.recordingsList.scrollToPosition(0)
+        }
+    }
+
+    private fun sortRecordings() {
+        itemsIgnoringSearch.sortWith(context.config.recordingOrder.comparator())
+        onSearchTextChanged(lastSearchQuery)
+    }
+
+    private fun step(direction: PlaybackStep) {
+        getRecordingsAdapter()?.recordings?.adjacent(current, direction)?.let(::playRecording)
     }
 
     private fun setupViews() {
         binding.playPauseBtn.setOnClickListener {
-            if (playedRecordingIDs.empty() || binding.playerProgressbar.max == 0) {
-                binding.nextBtn.callOnClick()
-            } else {
-                togglePlayPause()
+            when {
+                current == null -> step(PlaybackStep.NEXT)
+                playWhenReady -> pausePlayback()
+                else -> resumePlayback()
             }
         }
 
@@ -137,22 +177,8 @@ class PlayerFragment(
             skip(true)
         }
 
-        binding.previousBtn.setOnClickListener {
-            if (playedRecordingIDs.isEmpty()) {
-                return@setOnClickListener
-            }
-
-            val adapter = getRecordingsAdapter() ?: return@setOnClickListener
-            var wantedRecordingID = playedRecordingIDs.pop()
-            if (wantedRecordingID == adapter.currRecordingId && !playedRecordingIDs.isEmpty()) {
-                wantedRecordingID = playedRecordingIDs.pop()
-            }
-
-            val prevRecordingIndex = adapter.recordings.indexOfFirst { it.id == wantedRecordingID }
-            val prevRecording = adapter.recordings
-                .getOrNull(prevRecordingIndex) ?: return@setOnClickListener
-            playRecording(prevRecording, true)
-        }
+        binding.previousBtn.setOnClickListener { step(PlaybackStep.PREVIOUS) }
+        binding.nextBtn.setOnClickListener { step(PlaybackStep.NEXT) }
 
         binding.playerTitle.setOnLongClickListener {
             if (binding.playerTitle.value.isNotEmpty()) {
@@ -161,25 +187,28 @@ class PlayerFragment(
             true
         }
 
-        binding.nextBtn.setOnClickListener {
-            val adapter = getRecordingsAdapter()
-            if (adapter == null || adapter.recordings.isEmpty()) {
-                return@setOnClickListener
+        binding.playerProgressbar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser && prepared) seek(progress * 1000)
             }
 
-            val oldRecordingIndex =
-                adapter.recordings.indexOfFirst { it.id == adapter.currRecordingId }
-            val newRecordingIndex = (oldRecordingIndex + 1) % adapter.recordings.size
-            val newRecording =
-                adapter.recordings.getOrNull(newRecordingIndex) ?: return@setOnClickListener
-            playRecording(newRecording, true)
-            playedRecordingIDs.push(newRecording.id)
-        }
+            override fun onStartTrackingTouch(seekBar: SeekBar) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar) {}
+        })
+    }
+
+    override fun recordingsRemoved(removed: List<Recording>) {
+        if (removed.any { it.playbackKey == current?.playbackKey }) releasePlayer(save = false)
+        removed.forEach(positions::clear)
+        itemsIgnoringSearch.removeAll(removed.toSet())
+        onSearchTextChanged(lastSearchQuery)
+        refreshRecordings()
     }
 
     override fun refreshRecordings() = loadRecordings()
 
     private fun setupAdapter(recordings: ArrayList<Recording>) {
+        binding.recordingsPlaceholder.beVisibleIf(recordings.isEmpty())
         binding.recordingsFastscroller.beVisibleIf(recordings.isNotEmpty())
         if (recordings.isEmpty()) {
             val stringId = if (lastSearchQuery.isEmpty()) {
@@ -193,17 +222,12 @@ class PlayerFragment(
             }
 
             binding.recordingsPlaceholder.text = context.getString(stringId)
-            resetProgress(null)
-            player?.stop()
         }
 
         val adapter = getRecordingsAdapter()
         if (adapter == null) {
             RecordingsAdapter(context as SimpleActivity, recordings, this, binding.recordingsList) {
-                playRecording(it as Recording, true)
-                if (playedRecordingIDs.isEmpty() || playedRecordingIDs.peek() != it.id) {
-                    playedRecordingIDs.push(it.id)
-                }
+                playRecording(it as Recording)
             }.apply {
                 binding.recordingsList.adapter = this
             }
@@ -216,91 +240,113 @@ class PlayerFragment(
         }
     }
 
-    private fun initMediaPlayer() {
-        player = MediaPlayer().apply {
-            setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-
-            setOnCompletionListener {
-                progressTimer.cancel()
-                unregisterNoisyAudioReceiver()
-                binding.playerProgressbar.progress = binding.playerProgressbar.max
-                binding.playerProgressCurrent.text = binding.playerProgressMax.text
-                binding.playPauseBtn.setImageDrawable(getToggleButtonIcon(false))
-            }
-
-            setOnPreparedListener {
-                if (playOnPreparation) {
-                    resumePlayback()
-                }
-
-                playOnPreparation = true
-            }
-        }
+    private fun releasePlayer(save: Boolean = true) {
+        if (save) savePlaybackPosition()
+        handler.removeCallbacks(progressUpdate)
+        unregisterNoisyAudioReceiver()
+        player?.release()
+        player = null
+        current = null
+        prepared = false
+        pendingSeek = null
+        playWhenReady = false
+        completed = false
+        resetProgress(null)
+        getRecordingsAdapter()?.updateCurrentRecording(null)
+        binding.playPauseBtn.setImageDrawable(getToggleButtonIcon(false))
     }
 
-    override fun playRecording(recording: Recording, playOnPrepared: Boolean) {
+    private fun playRecording(recording: Recording) {
+        releasePlayer()
+        current = recording
+        playWhenReady = true
         resetProgress(recording)
-        (binding.recordingsList.adapter as RecordingsAdapter).updateCurrentRecording(recording.id)
-        playOnPreparation = playOnPrepared
+        getRecordingsAdapter()?.updateCurrentRecording(recording.path)
+        binding.playPauseBtn.setImageDrawable(getToggleButtonIcon(true))
 
-        player!!.apply {
-            reset()
-
-            try {
-                setDataSource(context, recording.path.toUri())
-            } catch (e: Exception) {
-                context?.showErrorToast(e)
-                return
+        // Ignore callbacks that arrive after the user has changed selections.
+        val media = MediaPlayer()
+        player = media
+        media.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
+        media.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+        )
+        media.setOnErrorListener { source, _, _ ->
+            if (source === player) {
+                releasePlayer(save = false)
+                refreshRecordings()
             }
-
-            try {
-                prepareAsync()
-            } catch (e: Exception) {
-                context.showErrorToast(e)
-                return
+            true
+        }
+        media.setOnPreparedListener { source ->
+            if (source !== player) return@setOnPreparedListener
+            prepared = true
+            val duration = source.duration
+            val seconds = (duration / 1000.0).roundToInt().coerceAtLeast(0)
+            binding.playerProgressbar.max = seconds
+            binding.playerProgressMax.text = seconds.getFormattedDuration()
+            val saved = positions.read(recording, duration)
+            if (saved > 0) {
+                seek(saved, playWhenReady)
+            } else if (playWhenReady) {
+                resumePlayback()
             }
         }
-
-        binding.playPauseBtn.setImageDrawable(getToggleButtonIcon(playOnPreparation))
-        binding.playerProgressbar.setOnSeekBarChangeListener(object :
-            SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser && !playedRecordingIDs.isEmpty()) {
-                    player?.seekTo(progress * 1000)
-                    binding.playerProgressCurrent.text = progress.getFormattedDuration()
-                    resumePlayback()
-                }
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar) {}
-
-            override fun onStopTrackingTouch(seekBar: SeekBar) {}
-        })
+        media.setOnSeekCompleteListener { source ->
+            if (source !== player) return@setOnSeekCompleteListener
+            pendingSeek = null
+            if (playWhenReady && !source.isPlaying) resumePlayback()
+        }
+        media.setOnCompletionListener { source ->
+            if (source !== player) return@setOnCompletionListener
+            val advance = playWhenReady
+            completed = true
+            pendingSeek = null
+            playWhenReady = false
+            positions.clear(recording)
+            handler.removeCallbacks(progressUpdate)
+            unregisterNoisyAudioReceiver()
+            binding.playerProgressbar.progress = binding.playerProgressbar.max
+            binding.playerProgressCurrent.text = binding.playerProgressMax.text
+            binding.playPauseBtn.setImageDrawable(getToggleButtonIcon(false))
+            if (advance) step(PlaybackStep.COMPLETION)
+        }
+        try {
+            media.setDataSource(context, recording.path.toUri())
+            media.prepareAsync()
+        } catch (e: Exception) {
+            releasePlayer(save = false)
+            context.showErrorToast(e)
+            refreshRecordings()
+        }
     }
 
-    @SuppressLint("DiscouragedApi")
-    private fun setupProgressTimer() {
-        progressTimer.cancel()
-        progressTimer = Timer()
-        progressTimer.scheduleAtFixedRate(getProgressUpdateTask(), 1000, 1000)
+    private fun savePlaybackPosition() {
+        val recording = current ?: return
+        val media = player ?: return
+        if (prepared && !completed) {
+            positions.save(recording, pendingSeek ?: media.currentPosition, media.duration)
+        }
     }
 
-    private fun getProgressUpdateTask() = object : TimerTask() {
+    private val progressUpdate = object : Runnable {
         override fun run() {
-            Handler(Looper.getMainLooper()).post {
-                if (player != null) {
-                    val progress = Math.round(player!!.currentPosition / 1000.toDouble()).toInt()
-                    updateCurrentProgress(progress)
-                    binding.playerProgressbar.progress = progress
-                }
-            }
+            val media = player ?: return
+            if (!prepared || !playWhenReady) return
+            val position = pendingSeek ?: media.currentPosition
+            displayPosition(position)
+            savePlaybackPosition()
+            handler.postDelayed(this, 1000)
         }
+    }
+
+    private fun displayPosition(position: Int) {
+        val seconds = (position / 1000.0).roundToInt()
+        updateCurrentProgress(seconds)
+        binding.playerProgressbar.progress = seconds
     }
 
     private fun updateCurrentProgress(seconds: Int) {
@@ -317,32 +363,27 @@ class PlayerFragment(
 
     fun onSearchTextChanged(text: String) {
         lastSearchQuery = text
-        val filtered = itemsIgnoringSearch
-            .filter { it.title.contains(text, true) }
-            .toMutableList() as ArrayList<Recording>
-        setupAdapter(filtered)
-    }
-
-    private fun togglePlayPause() {
-        if (getIsPlaying()) {
-            pausePlayback()
-        } else {
-            resumePlayback()
-        }
+        setupAdapter(itemsIgnoringSearch.filterTo(arrayListOf()) { it.title.contains(text, true) })
     }
 
     private fun pausePlayback() {
+        playWhenReady = false
         unregisterNoisyAudioReceiver()
-        player?.pause()
+        if (prepared && player?.isPlaying == true) player?.pause()
+        savePlaybackPosition()
         binding.playPauseBtn.setImageDrawable(getToggleButtonIcon(false))
-        progressTimer.cancel()
+        handler.removeCallbacks(progressUpdate)
     }
 
     private fun resumePlayback() {
+        playWhenReady = true
+        binding.playPauseBtn.setImageDrawable(getToggleButtonIcon(true))
+        if (!prepared || pendingSeek != null) return
+        completed = false
         registerNoisyAudioReceiver()
         player?.start()
-        binding.playPauseBtn.setImageDrawable(getToggleButtonIcon(true))
-        setupProgressTimer()
+        handler.removeCallbacks(progressUpdate)
+        handler.postDelayed(progressUpdate, 1000)
     }
 
     private fun getToggleButtonIcon(isPlaying: Boolean): Drawable {
@@ -359,28 +400,24 @@ class PlayerFragment(
     }
 
     private fun skip(forward: Boolean) {
-        if (playedRecordingIDs.empty()) {
-            return
-        }
-
-        val curr = player?.currentPosition ?: return
-        var newProgress = if (forward) curr + FAST_FORWARD_SKIP_MS else curr - FAST_FORWARD_SKIP_MS
-        if (newProgress > player!!.duration) {
-            newProgress = player!!.duration
-        }
-
-        player!!.seekTo(newProgress)
-        resumePlayback()
+        val media = player ?: return
+        if (!prepared) return
+        val delta = if (forward) FAST_FORWARD_SKIP_MS else -FAST_FORWARD_SKIP_MS
+        seek((pendingSeek ?: media.currentPosition) + delta)
     }
 
-    private fun getIsPlaying() = player?.isPlaying == true
+    private fun seek(position: Int, play: Boolean = true) {
+        val media = player ?: return
+        val target = position.coerceIn(0, media.duration.coerceAtLeast(0))
+        completed = false
+        playWhenReady = play
+        pendingSeek = target
+        displayPosition(target)
+        media.seekTo(target.toLong(), MediaPlayer.SEEK_CLOSEST)
+        savePlaybackPosition()
+    }
 
     private fun getRecordingsAdapter() = binding.recordingsList.adapter as? RecordingsAdapter
-
-    private fun storePrevState() {
-        prevSavePath = context!!.config.saveRecordingsFolder
-        prevRecycleBinState = context.config.useRecycleBin
-    }
 
     private fun setupColors() {
         val properPrimaryColor = context.getProperPrimaryColor()
@@ -393,7 +430,7 @@ class PlayerFragment(
         }
 
         binding.playPauseBtn.background.applyColorFilter(properPrimaryColor)
-        binding.playPauseBtn.setImageDrawable(getToggleButtonIcon(getIsPlaying()))
+        binding.playPauseBtn.setImageDrawable(getToggleButtonIcon(playWhenReady))
 
         binding.loadingIndicator.setIndicatorColor(properPrimaryColor)
     }

@@ -4,6 +4,12 @@
     xmlns:tools="http://schemas.android.com/tools"
     tools:ignore="AlwaysShowAction">
     <item
+        android:id="@+id/sort_recordings"
+        android:icon="@drawable/ic_sort_vector"
+        android:title="@string/sort_by"
+        android:visible="false"
+        app:showAsAction="ifRoom" />
+    <item
         android:id="@+id/settings"
         android:icon="@drawable/ic_settings_cog_vector"
         android:title="@string/settings"

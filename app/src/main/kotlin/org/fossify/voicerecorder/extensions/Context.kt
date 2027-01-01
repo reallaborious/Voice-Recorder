@@ -11,6 +11,9 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructStat
 import androidx.core.graphics.createBitmap
 import androidx.documentfile.provider.DocumentFile
 import org.fossify.commons.extensions.createFirstParentTreeUri
@@ -169,7 +172,8 @@ private fun Context.getLegacyRecordings(trashed: Boolean = false): ArrayList<Rec
     val files = File(folder).listFiles() ?: return recordings
 
     files.filter { it.isAudioFast() }.forEach {
-        val id = it.hashCode()
+        // Selection keys only need to be unique within this snapshot.
+        val id = recordings.size + 1
         val title = it.name
         val path = it.absolutePath
         val timestamp = it.lastModified()
@@ -182,7 +186,8 @@ private fun Context.getLegacyRecordings(trashed: Boolean = false): ArrayList<Rec
                 path = path,
                 timestamp = timestamp,
                 duration = duration,
-                size = size
+                size = size,
+                fileIdentity = runCatching { Os.stat(path).identity() }.getOrNull()
             )
         )
     }
@@ -202,9 +207,17 @@ private fun Context.readRecordingFromFile(file: DocumentFile): Recording {
         path = path,
         timestamp = timestamp,
         duration = duration.toInt(),
-        size = size
+        size = size,
+        fileIdentity = runCatching {
+            contentResolver.openFileDescriptor(file.uri, "r")?.use {
+                Os.fstat(it.fileDescriptor).identity()
+            }
+        }.getOrNull()
     )
 }
+
+private fun StructStat.identity(): String? =
+    if (OsConstants.S_ISREG(st_mode) && st_ino != 0L) "$st_dev:$st_ino" else null
 
 private fun Context.getDurationFromUri(uri: Uri): Long {
     return try {

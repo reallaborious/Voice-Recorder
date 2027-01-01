@@ -98,6 +98,7 @@ class MainActivity : SimpleActivity() {
 
     override fun onPause() {
         super.onPause()
+        getPagerAdapter()?.onPause()
         config.lastUsedViewPagerPage = binding.viewPager.currentItem
     }
 
@@ -153,6 +154,7 @@ class MainActivity : SimpleActivity() {
         binding.mainMenu.requireToolbar().setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
                 R.id.more_apps_from_us -> launchMoreAppsFromUsIntent()
+                R.id.sort_recordings -> getPagerAdapter()?.showRecordingOrder()
                 R.id.settings -> launchSettings()
                 R.id.about -> launchAbout()
                 else -> return@setOnMenuItemClickListener false
@@ -239,6 +241,7 @@ class MainActivity : SimpleActivity() {
         binding.viewPager.adapter = ViewPagerAdapter(this, config.useRecycleBin)
         binding.viewPager.offscreenPageLimit = 2
         binding.viewPager.onPageChangeListener {
+            binding.mainMenu.requireToolbar().menu.findItem(R.id.sort_recordings).isVisible = it == 1
             binding.mainTabsHolder.getTabAt(it)?.select()
             (binding.viewPager.adapter as ViewPagerAdapter).finishActMode()
         }

@@ -10,6 +10,8 @@ import org.fossify.voicerecorder.models.Recording
 
 abstract class MyViewPagerFragment(context: Context, attributeSet: AttributeSet) :
     ConstraintLayout(context, attributeSet) {
+    private var loadGeneration = 0
+
     abstract fun onResume()
 
     abstract fun onDestroy()
@@ -19,13 +21,14 @@ abstract class MyViewPagerFragment(context: Context, attributeSet: AttributeSet)
     open fun onLoadingEnd(recordings: ArrayList<Recording>) {}
 
     open fun loadRecordings(trashed: Boolean = false) {
+        val generation = ++loadGeneration
         onLoadingStart()
         ensureBackgroundThread {
             val recordings = context.getAllRecordings(trashed)
-                .apply { sortByDescending { it.timestamp } }
+                .apply { if (trashed) sortByDescending { it.timestamp } }
 
             (context as? Activity)?.runOnUiThread {
-                onLoadingEnd(recordings)
+                if (isAttachedToWindow && generation == loadGeneration) onLoadingEnd(recordings)
             }
         }
     }
